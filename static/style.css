@@ -108,6 +108,9 @@ h1 {
   font-family: serif;
   font-size: 22px;
   font-weight: bold;
+  line-height: 38px;
+  text-align: center;
+  text-decoration: none;
 }
 
 .casa.selecionada {
@@ -118,9 +121,20 @@ h1 {
   background: #c7d78c;
 }
 
-.casa:disabled {
-  color: #26180e;
-  opacity: 1;
+.casa.ultima-origem-jogador {
+  background: #e6b86a;
+}
+
+.casa.ultima-destino-jogador {
+  background: #d58f50;
+}
+
+.casa.ultima-origem-ia {
+  background: #bdced0;
+}
+
+.casa.ultima-destino-ia {
+  background: #8eafb1;
 }
 
 .koma-ia {
@@ -147,17 +161,15 @@ h1 {
   margin: 3px;
 }
 
-.form-inline {
-  display: inline;
-}
-
 .peca-mao,
 .acao-inline {
+  display: inline-block;
   padding: 5px 8px;
   color: #2a1d14;
   background: #e8d2a8;
   border: 1px solid #6b4a32;
   font-weight: bold;
+  text-decoration: none;
 }
 
 .peca-mao.selecionada {
@@ -172,5 +184,6 @@ h1 {
   .casa {
     height: 30px;
     font-size: 18px;
+    line-height: 30px;
   }
 }

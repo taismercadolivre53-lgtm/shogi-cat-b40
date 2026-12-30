@@ -1,7 +1,8 @@
 import os
 import secrets
+import time
 
-from flask import Flask, abort, redirect, render_template, request, send_from_directory, session, url_for
+from flask import Flask, abort, redirect, render_template, send_from_directory, url_for
 
 from shogi import (
     HAND_PIECES,
@@ -16,8 +17,9 @@ from shogi import (
 )
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config["BACKEND_URL"] = os.environ.get("BACKEND_URL", "").rstrip("/")
+GAME_TTL_SECONDS = 6 * 60 * 60
+GAMES = {}
 PIECE_NAMES = {
     "P": "Peao",
     "L": "Lanca",
@@ -37,10 +39,31 @@ PROMOTED_SYMBOLS = {
 }
 
 
-def _game_view(game, selected=None, selected_drop=None, message=None):
+def _position_key(position):
+    return (
+        tuple(position["board"]),
+        tuple(
+            (side, tuple(position["hands"][side][piece] for piece in HAND_PIECES))
+            for side in ("b", "w")
+        ),
+        position["turn"],
+    )
+
+
+def _get_game(game_id):
+    game = GAMES.get(game_id)
+    if game and game["expires_at"] <= time.time():
+        del GAMES[game_id]
+        return None
+    return game
+
+
+def _game_view(game, message=None):
     position = game["position"]
     board = position["board"]
     moves = legal_moves(position, "b") if not game["ended"] else []
+    selected = game["selected_square"]
+    selected_drop = game["selected_drop"]
     legal_targets = {
         move[1] for move in moves
         if (selected_drop and move[3] == selected_drop)
@@ -65,6 +88,14 @@ def _game_view(game, selected=None, selected_drop=None, message=None):
                 "symbol": symbol,
                 "selected": selected == square,
                 "legal": square in legal_targets,
+                "player_from": game["last_moves"]["b"] is not None
+                and game["last_moves"]["b"]["source"] == square,
+                "player_to": game["last_moves"]["b"] is not None
+                and game["last_moves"]["b"]["target"] == square,
+                "ai_from": game["last_moves"]["w"] is not None
+                and game["last_moves"]["w"]["source"] == square,
+                "ai_to": game["last_moves"]["w"] is not None
+                and game["last_moves"]["w"]["target"] == square,
             })
         rows.append(row)
     hand = position["hands"]["b"]
@@ -78,18 +109,12 @@ def _game_view(game, selected=None, selected_drop=None, message=None):
         ai_hand=ai_hand,
         hand_pieces=HAND_PIECES,
         piece_names=PIECE_NAMES,
-        csrf_token=session["csrf_token"],
         selected=selected,
         selected_drop=selected_drop,
-        pending_promotion=session.get("pending_promotion"),
+        pending_promotion=game["pending_promotion"],
         message=message,
         checked=checked,
     )
-
-
-def _ensure_csrf_token():
-    if "csrf_token" not in session:
-        session["csrf_token"] = secrets.token_urlsafe(24)
 
 
 def _finish_if_no_moves(game):
@@ -101,6 +126,54 @@ def _finish_if_no_moves(game):
     game["winner"] = "b" if turn == "w" else "w"
     game["result"] = "xeque-mate" if in_check(position, turn) else "sem movimentos legais"
     return True
+
+
+def _record_move(game, move, side):
+    previous = game["position"]
+    next_position = apply_move(previous, move, side)
+    game["position"] = next_position
+    game["last_move"] = {
+        "source": move[0],
+        "target": move[1],
+        "side": side,
+    }
+    game["last_moves"][side] = {
+        "source": move[0],
+        "target": move[1],
+    }
+    gave_check = in_check(next_position, next_position["turn"])
+    game["history"].append({
+        "key": _position_key(next_position),
+        "side": side,
+        "gave_check": gave_check,
+    })
+    repeated = [index for index, entry in enumerate(game["history"])
+                if entry["key"] == _position_key(next_position)]
+    if len(repeated) >= 4:
+        span = game["history"][repeated[-4] + 1:]
+        perpetual_checker = next(
+            (candidate for candidate in ("b", "w")
+             if any(entry["side"] == candidate for entry in span)
+             and all(entry["gave_check"] for entry in span
+                     if entry["side"] == candidate)),
+            None,
+        )
+        game["ended"] = True
+        game["winner"] = ("w" if perpetual_checker == "b" else "b") \
+            if perpetual_checker else None
+        game["result"] = "xeque perpetuo" if perpetual_checker else "repeticao"
+        return
+    _finish_if_no_moves(game)
+
+
+def _play_ai_reply(game):
+    if game["ended"]:
+        return
+    move = choose_ai_move(game["position"])
+    if move is None:
+        _finish_if_no_moves(game)
+        return
+    _record_move(game, move, "w")
 
 
 @app.route("/assets/<path:filename>")
@@ -127,16 +200,7 @@ def health():
 
 @app.route("/jogar")
 def jogar():
-    game = session.get("game")
-    if not game:
-        _ensure_csrf_token()
-        return render_template(
-            "jogar.html",
-            game=None,
-            csrf_token=session["csrf_token"],
-            message=None,
-        )
-    return redirect(url_for("partida", partida_id=game["id"]))
+    return render_template("jogar.html", game=None, message=None)
 
 
 @app.route("/eventos")
@@ -157,173 +221,131 @@ def configuracoes():
 @app.route("/nova-partida")
 @app.route("/novapartida")
 def nova_partida():
-    _ensure_csrf_token()
-    session["game"] = {
-        "id": secrets.token_urlsafe(8),
-        "position": new_position(),
+    for game_id in [key for key, game in GAMES.items()
+                    if game["expires_at"] <= time.time()]:
+        del GAMES[game_id]
+    game_id = secrets.token_urlsafe(12)
+    position = new_position()
+    GAMES[game_id] = {
+        "id": game_id,
+        "position": position,
         "ended": False,
         "winner": None,
         "result": None,
+        "selected_square": None,
+        "selected_drop": None,
+        "pending_promotion": None,
+        "last_move": None,
+        "last_moves": {"b": None, "w": None},
+        "history": [{"key": _position_key(position), "side": None, "gave_check": False}],
+        "expires_at": time.time() + GAME_TTL_SECONDS,
     }
-    session.pop("selected_square", None)
-    session.pop("selected_drop", None)
-    session.pop("pending_promotion", None)
-    return redirect(url_for("partida", partida_id=session["game"]["id"]))
+    return redirect(url_for("partida", partida_id=game_id))
 
 
 @app.route("/partida/<partida_id>")
 def partida(partida_id):
-    game = session.get("game")
-    if not game or game["id"] != partida_id:
-        return redirect(url_for("jogar"))
-    return _game_view(
-        game,
-        selected=session.get("selected_square"),
-        selected_drop=session.get("selected_drop"),
-    )
+    game = _get_game(partida_id)
+    if not game:
+        return render_template(
+            "jogar.html",
+            game=None,
+            message="Esta partida expirou ou nao existe. Inicie uma nova partida.",
+        ), 404
+    game["expires_at"] = time.time() + GAME_TTL_SECONDS
+    return _game_view(game)
 
-
-@app.route("/jogar/<partida_id>", methods=["POST"])
-@app.route("/partida/<partida_id>/jogada", methods=["POST"])
-def jogada(partida_id):
-    game = session.get("game")
-    if not game or game["id"] != partida_id:
+@app.route("/partida/<partida_id>/casa/<int:square>")
+def selecionar_casa(partida_id, square):
+    game = _get_game(partida_id)
+    if not game or not 0 <= square < 81:
         abort(404)
-    if request.form.get("csrf_token") != session.get("csrf_token"):
-        abort(400)
+    game["expires_at"] = time.time() + GAME_TTL_SECONDS
+    if game["ended"] or game["pending_promotion"]:
+        return _game_view(game)
 
     position = game["position"]
-    selected = session.get("selected_square")
-    selected_drop = session.get("selected_drop")
-    message = None
-    action = request.form.get("action")
+    selected_drop = game["selected_drop"]
+    selected = game["selected_square"]
+    piece = position["board"][square]
 
-    if action == "desistir":
-        game["ended"] = True
-        game["winner"] = "w"
-        game["result"] = "desistencia"
-        session.pop("selected_square", None)
-        session.pop("selected_drop", None)
-        session.pop("pending_promotion", None)
-        return _game_view(game, message="Voce desistiu da partida.")
+    if selected_drop:
+        move = next((candidate for candidate in legal_moves(position, "b")
+                     if candidate[3] == selected_drop and candidate[1] == square), None)
+        if move:
+            game["selected_drop"] = None
+            _record_move(game, move, "b")
+            _play_ai_reply(game)
+            return _game_view(game, "A IA jogou." if game["last_move"]["side"] == "w" else None)
+        return _game_view(game, "Nao e possivel colocar essa peca nessa casa.")
 
-    if game["ended"]:
-        return _game_view(game, selected, selected_drop, "Esta partida ja terminou.")
+    if selected is None or (piece and _side(piece) == "b"):
+        if piece and _side(piece) == "b":
+            game["selected_square"] = square
+            game["selected_drop"] = None
+            return _game_view(game)
+        if selected is None:
+            return _game_view(game, "Selecione uma das suas pecas.")
 
-    if action == "drop":
-        piece = request.form.get("piece", "")
-        if piece not in HAND_PIECES or not position["hands"]["b"].get(piece, 0):
-            message = "Essa peca nao esta na sua mao."
-        elif selected_drop == piece:
-            session.pop("selected_drop", None)
-            session.pop("pending_promotion", None)
-            selected_drop = None
-        else:
-            session["selected_drop"] = piece
-            session.pop("selected_square", None)
-            session.pop("pending_promotion", None)
-            selected_drop = piece
-            selected = None
-    elif action == "promote":
-        pending = session.get("pending_promotion")
-        if not pending:
-            abort(400)
-        promote = request.form.get("promote") == "1"
-        move = next(
-            (move for move in legal_moves(position, "b")
-             if move[0] == pending["source"] and move[1] == pending["target"]
-             and move[2] == promote),
-            None,
-        )
-        if move is None:
-            abort(400)
-        position = apply_move(position, move, "b")
-        game["position"] = position
-        session.pop("pending_promotion", None)
-        session.pop("selected_square", None)
-        session.pop("selected_drop", None)
-        selected = None
-        selected_drop = None
-    elif action == "square":
-        try:
-            square = int(request.form.get("square", ""))
-            if not 0 <= square < 81:
-                raise ValueError
-        except ValueError:
-            abort(400)
-        piece = position["board"][square]
-        if selected_drop:
-            move = next((move for move in legal_moves(position, "b")
-                         if move[3] == selected_drop and move[1] == square), None)
-            if move:
-                position = apply_move(position, move, "b")
-                game["position"] = position
-                session.pop("selected_drop", None)
-                selected_drop = None
-            else:
-                message = "Voce nao pode colocar essa peca nessa casa."
-        elif selected is not None:
-            matching_moves = [move for move in legal_moves(position, "b")
-                              if move[0] == selected and move[1] == square]
-            if len(matching_moves) > 1:
-                session["pending_promotion"] = {
-                    "source": selected,
-                    "target": square,
-                }
-                session.pop("selected_square", None)
-                selected = None
-                message = "Deseja promover a peca?"
-            elif matching_moves:
-                move = matching_moves[0]
-                position = apply_move(position, move, "b")
-                game["position"] = position
-                session.pop("selected_square", None)
-                selected = None
-            elif piece and _side(piece) == "b":
-                session["selected_square"] = square
-                selected = square
-                message = "Peca selecionada."
-            else:
-                message = "Movimento ilegal. Escolha uma casa destacada."
-        elif piece and _side(piece) == "b":
-            session["selected_square"] = square
-            selected = square
-        else:
-            message = "Selecione uma das suas pecas."
-    else:
+    candidates = [move for move in legal_moves(position, "b")
+                  if move[0] == selected and move[1] == square]
+    if len(candidates) > 1:
+        game["pending_promotion"] = {"source": selected, "target": square}
+        game["selected_square"] = None
+        return _game_view(game, "Escolha se deseja promover.")
+    if candidates:
+        game["selected_square"] = None
+        _record_move(game, candidates[0], "b")
+        _play_ai_reply(game)
+        return _game_view(game, "A IA jogou." if game["last_move"]["side"] == "w" else None)
+    return _game_view(game, "Movimento ilegal. Escolha uma casa destacada.")
+
+
+@app.route("/partida/<partida_id>/mao/<piece>")
+def selecionar_peca_da_mao(partida_id, piece):
+    game = _get_game(partida_id)
+    if not game or piece not in HAND_PIECES:
+        abort(404)
+    if game["ended"] or game["pending_promotion"]:
+        return _game_view(game)
+    if not game["position"]["hands"]["b"].get(piece, 0):
+        return _game_view(game, "Essa peca nao esta na sua mao.")
+    game["selected_drop"] = None if game["selected_drop"] == piece else piece
+    game["selected_square"] = None
+    return _game_view(game)
+
+
+@app.route("/partida/<partida_id>/promocao/<int:promote>")
+def escolher_promocao(partida_id, promote):
+    game = _get_game(partida_id)
+    if not game or promote not in (0, 1) or not game["pending_promotion"]:
+        abort(404)
+    pending = game["pending_promotion"]
+    move = next(
+        (candidate for candidate in legal_moves(game["position"], "b")
+         if candidate[0] == pending["source"] and candidate[1] == pending["target"]
+         and candidate[2] == bool(promote)),
+        None,
+    )
+    if move is None:
         abort(400)
-
-    if game["position"]["turn"] == "w" and not _finish_if_no_moves(game):
-        ai_move = choose_ai_move(game["position"])
-        if ai_move is None:
-            _finish_if_no_moves(game)
-        else:
-            game["position"] = apply_move(game["position"], ai_move, "w")
-            _finish_if_no_moves(game)
-            message = "A IA jogou."
-
-    if game["ended"]:
-        session.pop("selected_square", None)
-        session.pop("selected_drop", None)
-        session.pop("pending_promotion", None)
-        selected = None
-        selected_drop = None
-    return _game_view(game, selected, selected_drop, message)
+    game["pending_promotion"] = None
+    _record_move(game, move, "b")
+    _play_ai_reply(game)
+    return _game_view(game, "A IA jogou." if game["last_move"]["side"] == "w" else None)
 
 
-@app.route("/desistir/<partida_id>", methods=["POST"])
+@app.route("/partida/<partida_id>/desistir")
 def desistir(partida_id):
-    game = session.get("game")
-    if not game or game["id"] != partida_id:
+    game = _get_game(partida_id)
+    if not game:
         return redirect(url_for("jogar"))
-    if request.form.get("csrf_token") != session.get("csrf_token"):
-        abort(400)
     game["ended"] = True
     game["winner"] = "w"
     game["result"] = "desistencia"
-    session.pop("pending_promotion", None)
-    session.pop("selected_square", None)
-    session.pop("selected_drop", None)
+    game["pending_promotion"] = None
+    game["selected_square"] = None
+    game["selected_drop"] = None
     return redirect(url_for("partida", partida_id=partida_id))
 
 

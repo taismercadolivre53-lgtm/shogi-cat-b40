@@ -11,11 +11,12 @@ Para jogar publicamente, crie o Web Service do Render a partir deste repositorio
 
 https://render.com/deploy?repo=https://github.com/taismercadolivre53-lgtm/shogi-cat-b40
 
-O blueprint `render.yaml` configura o comando e gera `SECRET_KEY` para assinar
-o estado da partida. Depois que o Render criar o servico, sera necessario
-atualizar os links de jogo nas paginas estaticas com a URL real do backend e
-publicar o Pages novamente. A variavel `BACKEND_URL` so fica disponivel nos
-templates Flask; o GitHub Pages nao processa variaveis de ambiente.
+O blueprint `render.yaml` configura o servico no plano gratuito. O estado
+temporario das partidas fica na memoria do servidor e expira apos seis horas;
+nao exige cookies, conta ou armazenamento do navegador. Uma reinicializacao do
+servico encerra as partidas em andamento. Depois que o Render criar o servico,
+sera necessario atualizar os links de jogo nas paginas estaticas com a URL
+real do backend e publicar o Pages novamente.
 
 Pagina estatica: https://taismercadolivre53-lgtm.github.io/shogi-cat-b40/
 
@@ -36,9 +37,9 @@ Rotas principais:
 - `/regras`
 - `/configuracoes`
 
-O estado de cada partida fica no cookie de sessao assinado e requer cookies
-habilitados no navegador. A IA usa uma busca curta e heuristica material; nao
-e um motor de torneio. Os eventos ainda nao foram implementados.
+O estado temporario da partida fica na memoria do processo Flask, associado a
+um identificador na URL. A IA usa uma busca curta e heuristica material; nao e
+um motor de torneio. Os eventos ainda nao foram implementados.
 
 A imagem tradicional em `assets/bg/base-shogi.jpg` foi extraida da imagem-base
 conceitual fornecida no PDF de planejamento e otimizada para a tela pequena.

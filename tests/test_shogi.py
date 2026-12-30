@@ -1,6 +1,7 @@
 import unittest
+from urllib.parse import urlparse
 
-from app import app
+from app import GAMES, app
 from shogi import apply_move, legal_moves, new_position
 
 
@@ -77,40 +78,52 @@ class GameRouteTests(unittest.TestCase):
         self.client = app.test_client()
 
     def test_no_javascript_game_page_and_ai_reply(self):
-        response = self.client.get("/nova-partida", follow_redirects=True)
+        response = self.client.get("/nova-partida")
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn("Set-Cookie", response.headers)
+        game_id = urlparse(response.headers["Location"]).path.split("/")[-1]
+
+        response = self.client.get("/partida/{}".format(game_id))
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Tabuleiro de Shogi", response.data)
         self.assertNotIn(b"<script", response.data.lower())
-        with self.client.session_transaction() as game_session:
-            game_id = game_session["game"]["id"]
-            csrf_token = game_session["csrf_token"]
+        self.assertNotIn(b"<form", response.data.lower())
+        self.assertNotIn("Set-Cookie", response.headers)
 
-        response = self.client.post(
-            "/partida/{}/jogada".format(game_id),
-            data={"csrf_token": csrf_token, "action": "square", "square": "58"},
-        )
+        response = self.client.get("/partida/{}/casa/58".format(game_id))
         self.assertEqual(response.status_code, 200)
-        response = self.client.post(
-            "/partida/{}/jogada".format(game_id),
-            data={"csrf_token": csrf_token, "action": "square", "square": "49"},
-        )
+        self.assertIn(b"selecionada", response.data)
+        response = self.client.get("/partida/{}/casa/49".format(game_id))
         self.assertEqual(response.status_code, 200)
         self.assertIn("A IA jogou".encode("utf-8"), response.data)
-
-    def test_move_requires_csrf_token(self):
-        self.client.get("/nova-partida")
-        with self.client.session_transaction() as game_session:
-            game_id = game_session["game"]["id"]
-        response = self.client.post(
-            "/partida/{}/jogada".format(game_id),
-            data={"action": "square", "square": "58"},
-        )
-        self.assertEqual(response.status_code, 400)
+        self.assertNotIn("Set-Cookie", response.headers)
+        self.assertEqual(GAMES[game_id]["last_move"]["side"], "w")
+        for side, color in (("b", "jogador"), ("w", "ia")):
+            last_move = GAMES[game_id]["last_moves"][side]
+            self.assertIn(("ultima-origem-{}".format(color)).encode(), response.data)
+            self.assertIn(("ultima-destino-{}".format(color)).encode(), response.data)
+            self.assertIn(("casa/{}".format(last_move["source"])).encode(), response.data)
+            self.assertIn(("casa/{}".format(last_move["target"])).encode(), response.data)
 
     def test_health_endpoint(self):
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"status": "ok"})
+
+    def test_events_page_shows_only_current_event(self):
+        response = self.client.get("/eventos")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Nenhum evento especial está acontecendo no momento.".encode(), response.data)
+        self.assertNotIn(b"proximo evento", response.data.lower())
+
+    def test_expired_game_has_clear_message(self):
+        response = self.client.get("/nova-partida")
+        game_id = urlparse(response.headers["Location"]).path.split("/")[-1]
+        GAMES[game_id]["expires_at"] = 0
+        response = self.client.get("/partida/{}".format(game_id))
+        self.assertEqual(response.status_code, 404)
+        self.assertIn(b"expirou ou nao existe", response.data)
+        self.assertNotIn("Set-Cookie", response.headers)
 
 
 if __name__ == "__main__":
