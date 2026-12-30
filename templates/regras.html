@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Regras do Shogi{% endblock %}
+{% block content %}
+  <h1>REGRAS</h1>
+  <div class="conteudo">
+    <p><strong>Objetivo:</strong> dar xeque-mate ao Rei adversario.</p>
+    <p><strong>Tabuleiro:</strong> 9 linhas por 9 colunas. Cada jogador com 20 pecas.</p>
+    <p><strong>Movimento:</strong> as pecas avancam conforme o tipo, com capturas removendo a peca adversaria.</p>
+    <p><strong>Promocao:</strong> algumas pecas podem ser promovidas na zona de promocao.</p>
+    <p><strong>Pecas na mao:</strong> uma peca capturada pode ser devolvida ao tabuleiro por meio de um drop.</p>
+    <p><strong>Xeque:</strong> o Rei esta ameaçado quando uma peca adversaria pode captura-lo no proximo movimento.</p>
+    <p><strong>Eventos:</strong> nao mudam as regras oficiais do Shogi.</p>
+  </div>
+  <div class="rodape">
+    <a class="acao" href="/">VOLTAR AO MENU</a>
+  </div>
+{% endblock %}

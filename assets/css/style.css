@@ -1,0 +1,56 @@
+body {
+  margin: 0;
+  color: #2a1d14;
+  background: #d8c3a0;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+
+.pagina {
+  width: 92%;
+  max-width: 640px;
+  margin: 12px auto;
+  padding: 12px;
+  background: #f4ead4;
+  border: 2px solid #6b4a32;
+}
+
+h1 {
+  margin: 6px 0;
+  letter-spacing: 2px;
+}
+
+.subtitulo {
+  margin: 4px 0 12px;
+}
+
+.menu a,
+.acao {
+  display: block;
+  margin: 8px auto;
+  padding: 10px;
+  max-width: 280px;
+  color: #2a1d14;
+  background: #e8d2a8;
+  border: 2px solid #6b4a32;
+  text-decoration: none;
+  font-weight: bold;
+}
+
+.aviso,
+.texto {
+  margin: 12px auto;
+  max-width: 520px;
+  line-height: 1.35;
+}
+
+.conteudo {
+  text-align: left;
+}
+
+.rodape {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid #9a7b5b;
+  text-align: center;
+}
