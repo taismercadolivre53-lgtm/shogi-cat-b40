@@ -2,10 +2,18 @@ import os
 import secrets
 import time
 
-from flask import Flask, abort, redirect, render_template, send_from_directory, url_for
+from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
 
+from events import (
+    DIFFICULTIES,
+    active_event,
+    mission_complete,
+    mission_progress,
+    strategy_profile,
+)
 from shogi import (
     HAND_PIECES,
+    VALUES,
     _base,
     _promoted,
     _side,
@@ -37,6 +45,57 @@ PIECE_SYMBOLS = {
 PROMOTED_SYMBOLS = {
     "P": "と", "L": "杏", "N": "圭", "S": "全", "B": "馬", "R": "龍",
 }
+
+
+def _new_mission_stats():
+    return {
+        "player_moves": 0,
+        "ai_moves": 0,
+        "player_captures": 0,
+        "captured_types": [],
+        "captured_high_value": False,
+        "promotions": 0,
+        "promoted_pawns": 0,
+        "checks_given": 0,
+        "ai_ever_checked_player": False,
+        "moves_without_ai_check": 0,
+        "escaped_check": False,
+        "player_drops": 0,
+        "protected_majors": True,
+        "last_ai_captured_player": False,
+        "recapture_after_ai_capture": False,
+        "quiet_captures": 0,
+        "material_deficit": False,
+        "checkmated": False,
+        "strategy_changes": 0,
+        "second_change_player_moves": None,
+        "check_after_second_change": False,
+    }
+
+
+def _material_advantage(position):
+    scores = {"b": 0, "w": 0}
+    for piece in position["board"]:
+        if piece:
+            scores[_side(piece)] += VALUES[_base(piece)]
+    for side in ("b", "w"):
+        scores[side] += sum(
+            VALUES[piece] * count
+            for piece, count in position["hands"][side].items()
+        )
+    return scores["b"] - scores["w"]
+
+
+def _refresh_mission(game):
+    event = game.get("event")
+    if not event:
+        return
+    game["mission_complete"] = game["mission_complete"] or mission_complete(
+        event,
+        game["mission_stats"],
+        game["winner"],
+        game["result"],
+    )
 
 
 def _position_key(position):
@@ -114,6 +173,13 @@ def _game_view(game, message=None):
         pending_promotion=game["pending_promotion"],
         message=message,
         checked=checked,
+        page_event=game.get("event"),
+        mission_progress=mission_progress(
+            game.get("event"),
+            game.get("mission_stats", {}),
+            game.get("winner"),
+            game.get("result"),
+        ),
     )
 
 
@@ -125,11 +191,18 @@ def _finish_if_no_moves(game):
     game["ended"] = True
     game["winner"] = "b" if turn == "w" else "w"
     game["result"] = "xeque-mate" if in_check(position, turn) else "sem movimentos legais"
+    if game["winner"] == "w" and game["result"] == "xeque-mate":
+        game["mission_stats"]["checkmated"] = True
+    _refresh_mission(game)
     return True
 
 
 def _record_move(game, move, side):
     previous = game["position"]
+    source, target, promote, drop = move
+    captured = previous["board"][target] if source is not None else None
+    moving_piece = side + drop if drop else previous["board"][source]
+    escaped_check = side == "b" and in_check(previous, "b")
     next_position = apply_move(previous, move, side)
     game["position"] = next_position
     game["last_move"] = {
@@ -142,11 +215,62 @@ def _record_move(game, move, side):
         "target": move[1],
     }
     gave_check = in_check(next_position, next_position["turn"])
+    stats = game["mission_stats"]
+    if side == "b":
+        stats["player_moves"] += 1
+        stats["escaped_check"] = stats["escaped_check"] or escaped_check
+        if captured:
+            captured_base = _base(captured)
+            stats["player_captures"] += 1
+            stats["captured_types"].append(captured_base)
+            stats["captured_high_value"] = (
+                stats["captured_high_value"] or captured_base in ("R", "B")
+            )
+            if stats["last_ai_captured_player"]:
+                stats["recapture_after_ai_capture"] = True
+            if not gave_check and stats["checks_given"] == 0:
+                stats["quiet_captures"] += 1
+        stats["last_ai_captured_player"] = False
+        if promote:
+            stats["promotions"] += 1
+            if _base(moving_piece) == "P":
+                stats["promoted_pawns"] += 1
+        if drop:
+            stats["player_drops"] += 1
+        if gave_check:
+            stats["checks_given"] += 1
+            second_change_at = stats["second_change_player_moves"]
+            if second_change_at is not None and stats["player_moves"] > second_change_at:
+                stats["check_after_second_change"] = True
+        stats["material_deficit"] = (
+            stats["material_deficit"] or _material_advantage(next_position) < 0
+        )
+        game["last_player_piece"] = _base(moving_piece)
+    else:
+        stats["ai_moves"] += 1
+        if captured:
+            stats["last_ai_captured_player"] = True
+            if stats["player_moves"] <= 12 and _base(captured) in ("R", "B"):
+                stats["protected_majors"] = False
+        else:
+            stats["last_ai_captured_player"] = False
+        if gave_check:
+            stats["ai_ever_checked_player"] = True
+        elif not stats["ai_ever_checked_player"]:
+            stats["moves_without_ai_check"] = max(
+                stats["moves_without_ai_check"], stats["player_moves"]
+            )
+        changes = stats["ai_moves"] // 7
+        if changes > stats["strategy_changes"]:
+            stats["strategy_changes"] = changes
+            if changes == 2:
+                stats["second_change_player_moves"] = stats["player_moves"]
     game["history"].append({
         "key": _position_key(next_position),
         "side": side,
         "gave_check": gave_check,
     })
+    _refresh_mission(game)
     repeated = [index for index, entry in enumerate(game["history"])
                 if entry["key"] == _position_key(next_position)]
     if len(repeated) >= 4:
@@ -162,6 +286,7 @@ def _record_move(game, move, side):
         game["winner"] = ("w" if perpetual_checker == "b" else "b") \
             if perpetual_checker else None
         game["result"] = "xeque perpetuo" if perpetual_checker else "repeticao"
+        _refresh_mission(game)
         return
     _finish_if_no_moves(game)
 
@@ -169,7 +294,21 @@ def _record_move(game, move, side):
 def _play_ai_reply(game):
     if game["ended"]:
         return
-    move = choose_ai_move(game["position"])
+    event = game.get("event")
+    advantage = _material_advantage(game["position"])
+    profile = strategy_profile(
+        event,
+        game["mission_stats"]["ai_moves"],
+        advantage,
+        game.get("last_player_piece"),
+    )
+    difficulty = event["ai_level"] if event else game["difficulty"]
+    move = choose_ai_move(
+        game["position"],
+        difficulty=difficulty,
+        profile=profile,
+        strategy_index=game["mission_stats"]["ai_moves"] // 7,
+    )
     if move is None:
         _finish_if_no_moves(game)
         return
@@ -183,8 +322,10 @@ def asset_file(filename):
 
 @app.context_processor
 def inject_globals():
+    event = active_event()
     return {
         "backend_url": app.config["BACKEND_URL"],
+        "current_event": event or {"theme": "base", "background": "base-shogi.jpg"},
     }
 
 
@@ -200,12 +341,15 @@ def health():
 
 @app.route("/jogar")
 def jogar():
-    return render_template("jogar.html", game=None, message=None)
+    return render_template(
+        "jogar.html", game=None, message=None, page_event=active_event()
+    )
 
 
 @app.route("/eventos")
 def eventos():
-    return render_template("eventos.html")
+    event = active_event()
+    return render_template("eventos.html", page_event=event, active_event=event)
 
 
 @app.route("/regras")
@@ -215,7 +359,20 @@ def regras():
 
 @app.route("/configuracoes")
 def configuracoes():
-    return render_template("configuracoes.html")
+    event = active_event()
+    requested = request.args.get("dificuldade", "normal")
+    difficulty_ids = {item["id"] for item in DIFFICULTIES}
+    selected = event["ai_level"] if event else (
+        requested if requested in difficulty_ids else "normal"
+    )
+    return render_template(
+        "configuracoes.html",
+        page_event=event,
+        active_event=event,
+        difficulties=DIFFICULTIES,
+        selected_difficulty=selected,
+        difficulty_locked=event is not None,
+    )
 
 
 @app.route("/nova-partida")
@@ -226,6 +383,12 @@ def nova_partida():
         del GAMES[game_id]
     game_id = secrets.token_urlsafe(12)
     position = new_position()
+    event = active_event()
+    requested_difficulty = request.args.get("dificuldade", "normal")
+    valid_difficulties = {item["id"] for item in DIFFICULTIES}
+    difficulty = event["ai_level"] if event else (
+        requested_difficulty if requested_difficulty in valid_difficulties else "normal"
+    )
     GAMES[game_id] = {
         "id": game_id,
         "position": position,
@@ -238,6 +401,11 @@ def nova_partida():
         "last_move": None,
         "last_moves": {"b": None, "w": None},
         "history": [{"key": _position_key(position), "side": None, "gave_check": False}],
+        "event": event,
+        "difficulty": difficulty,
+        "mission_stats": _new_mission_stats(),
+        "mission_complete": False,
+        "last_player_piece": None,
         "expires_at": time.time() + GAME_TTL_SECONDS,
     }
     return redirect(url_for("partida", partida_id=game_id))

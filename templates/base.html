@@ -6,8 +6,9 @@
   <title>{% block title %}Shogi{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
-  <div class="pagina">
+{% set visual_event = page_event if page_event is defined and page_event else current_event %}
+<body class="tema-{{ visual_event.theme }}" style="background-image: url('{{ url_for('asset_file', filename='bg/' + visual_event.background) }}')">
+  <div class="pagina tema-{{ visual_event.theme }}">
     {% block content %}{% endblock %}
   </div>
 </body>

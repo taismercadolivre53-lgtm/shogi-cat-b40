@@ -3,8 +3,26 @@
 {% block content %}
   <h1>CONFIGURACOES</h1>
   <div class="conteudo">
-    <p><strong>Dificuldade:</strong> as dificuldades normais serao configuraveis apos a implementacao da IA.</p>
-    <p><strong>Representacao:</strong> simbolos japoneses serao o padrao; letras compactas serao oferecidas como alternativa.</p>
+    {% if difficulty_locked %}
+      <h2>DIFICULDADE DO EVENTO</h2>
+      <p><strong>{{ active_event.difficulty }}</strong></p>
+      <p>Esta dificuldade pertence ao evento ativo e nao pode ser alterada ate o evento terminar.</p>
+      <p>{{ active_event.name }}</p>
+      <a class="acao" href="{{ url_for('nova_partida') }}">INICIAR PARTIDA DO EVENTO</a>
+    {% else %}
+      <h2>DIFICULDADE NORMAL</h2>
+      <p>Escolha um nivel. A escolha sera usada na nova partida.</p>
+      {% for item in difficulties %}
+        <p>
+          {% if selected_difficulty == item.id %}<strong>SELECIONADA: {% endif %}
+          <a href="{{ url_for('configuracoes', dificuldade=item.id) }}">{{ item.name }}</a>
+          {% if selected_difficulty == item.id %}</strong>{% endif %}
+          — {{ item.description }}
+        </p>
+      {% endfor %}
+      <a class="acao" href="{{ url_for('nova_partida', dificuldade=selected_difficulty) }}">INICIAR PARTIDA</a>
+    {% endif %}
+    <p><strong>Representacao:</strong> simbolos japoneses continuam como padrao.</p>
   </div>
   <div class="rodape">
     <a class="acao" href="/">VOLTAR AO MENU</a>

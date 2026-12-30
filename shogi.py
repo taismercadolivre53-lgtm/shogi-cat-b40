@@ -1,6 +1,8 @@
 """Small server-side Shogi rules engine used by the no-JavaScript game UI."""
 
 from copy import deepcopy
+import random
+import time
 
 
 SIDES = ("b", "w")
@@ -18,10 +20,10 @@ def new_position():
         board[18 + x] = "wP"
         board[54 + x] = "bP"
         board[72 + x] = bottom[x]
-    board[1] = "wB"
-    board[7] = "wR"
-    board[64] = "bR"
-    board[70] = "bB"
+    board[10] = "wR"
+    board[16] = "wB"
+    board[64] = "bB"
+    board[70] = "bR"
     return {
         "board": board,
         "hands": {side: {piece: 0 for piece in HAND_PIECES} for side in SIDES},
@@ -210,21 +212,23 @@ def legal_moves(position, side, enforce_pawn_drop_mate=True):
     return result
 
 
-def _evaluate(position, perspective):
+def _evaluate(position, perspective, profile=None):
+    profile = profile or {}
     score = 0
     for index, piece in enumerate(position["board"]):
         if piece is None:
             continue
         value = VALUES[_base(piece)]
         if _promoted(piece):
-            value += 90 if _base(piece) in ("B", "R") else 70
+            value += int((90 if _base(piece) in ("B", "R") else 70)
+                         * profile.get("promotion_value", 1.0))
         y = index // 9
         if _base(piece) == "K":
             home_row = 8 if _side(piece) == "b" else 0
-            value -= abs(y - home_row) * 15
+            value -= int(abs(y - home_row) * 15 * profile.get("king_safety", 1.0))
         else:
             advancement = 8 - y if _side(piece) == "b" else y
-            value += advancement * 2
+            value += int(advancement * 2 * profile.get("advancement", 1.0))
         score += value if _side(piece) == perspective else -value
     for side in SIDES:
         multiplier = 1 if side == perspective else -1
@@ -235,25 +239,138 @@ def _evaluate(position, perspective):
     return score
 
 
-def choose_ai_move(position):
-    """Choose a two-ply material-aware move; ties are stable for repeatability."""
+def _move_priority(position, move, side, profile):
+    source, target, promote, drop = move
+    board = position["board"]
+    moving = side + drop if drop else board[source]
+    captured = board[target]
+    score = 0
+    if captured:
+        score += int(VALUES[_base(captured)] * profile.get("capture_bias", 1.0))
+    if promote:
+        score += int(100 * profile.get("promotion_bias", 1.0))
+    if drop:
+        score += int(profile.get("drop_bias", 0))
+    if moving:
+        base = _base(moving)
+        if base == profile.get("preferred_piece"):
+            score += int(profile.get("preferred_piece_bonus", 0))
+        if base == "P" and source is not None and profile.get("pawn_advance"):
+            score += profile["pawn_advance"] * abs(target // 9 - source // 9)
+        if base == "K" and profile.get("king_activity"):
+            score += profile["king_activity"]
+    after = apply_move(position, move, side)
+    enemy = "w" if side == "b" else "b"
+    if in_check(after, enemy):
+        score += int(profile.get("check_bias", 0))
+    if profile.get("wander"):
+        score += random.randint(0, profile["wander"])
+    return score
+
+
+class _SearchExpired(Exception):
+    pass
+
+
+def choose_ai_move(position, difficulty="normal", profile=None, strategy_index=0):
+    """Choose a legal move using bounded alpha-beta search and event preferences."""
+    profile = dict(profile or {})
     ai = position["turn"]
-    opponent = "w" if ai == "b" else "b"
     candidates = legal_moves(position, ai)
     if not candidates:
         return None
 
-    best_move = candidates[0]
-    best_score = -10**9
-    for move in candidates:
-        after_ai = apply_move(position, move, ai)
-        replies = legal_moves(after_ai, opponent)
-        if not replies:
-            score = 10**6 if in_check(after_ai, opponent) else _evaluate(after_ai, ai)
+    if profile.get("mode") == "ritual":
+        phase = ("aggressive", "defensive", "promotion")[strategy_index % 3]
+        profile.update({
+            "aggressive": {"check_bias": 120, "capture_bias": 1.3},
+            "defensive": {"king_safety": 1.8, "capture_bias": 0.9},
+            "promotion": {"promotion_bias": 180, "promotion_value": 1.8},
+        }[phase])
+
+    settings = {
+        "very_easy": (1, 0.02, 1, True),
+        "easy": (1, 0.06, 4, False),
+        "normal": (2, 0.12, 12, False),
+        "hard": (3, 0.25, 12, False),
+        "very_hard": (3, 0.40, 16, False),
+        "expert": (4, 0.65, 18, False),
+        "master": (4, 0.85, 22, False),
+    }
+    max_depth, time_limit, width, random_choice = settings.get(
+        difficulty, settings["normal"]
+    )
+    if profile.get("mode") == "sleepy":
+        random_choice = True
+    if random_choice:
+        return random.choice(candidates)
+
+    deadline = time.monotonic() + time_limit
+    root_moves = sorted(
+        candidates,
+        key=lambda move: _move_priority(position, move, ai, profile),
+        reverse=True,
+    )[:max(width, min(6, len(candidates)))]
+    best_move = root_moves[0]
+
+    def search(current, depth, alpha, beta, ply):
+        if time.monotonic() >= deadline:
+            raise _SearchExpired()
+        side = current["turn"]
+        if depth == 0:
+            return _evaluate(current, ai, profile)
+        moves = legal_moves(current, side)
+        if not moves:
+            if in_check(current, side):
+                return -100000 + ply if side == ai else 100000 - ply
+            return 0
+        moves.sort(
+            key=lambda move: _move_priority(current, move, side, profile),
+            reverse=True,
+        )
+        moves = moves[:width]
+        maximizing = side == ai
+        value = -10**9 if maximizing else 10**9
+        for move in moves:
+            child = apply_move(current, move, side)
+            child_score = search(child, depth - 1, alpha, beta, ply + 1)
+            if maximizing:
+                value = max(value, child_score)
+                alpha = max(alpha, value)
+            else:
+                value = min(value, child_score)
+                beta = min(beta, value)
+            if beta <= alpha:
+                break
+        return value
+
+    for depth in range(1, max_depth + 1):
+        depth_best = best_move
+        depth_score = -10**9
+        completed = True
+        try:
+            for move in root_moves:
+                child = apply_move(position, move, ai)
+                score = search(child, depth - 1, -10**9, 10**9, 1)
+                score += _move_priority(position, move, ai, profile)
+                if score > depth_score:
+                    depth_score = score
+                    depth_best = move
+        except _SearchExpired:
+            completed = False
+        if completed:
+            best_move = depth_best
         else:
-            score = min(_evaluate(apply_move(after_ai, reply, opponent), ai)
-                        for reply in replies)
-        if score > best_score:
-            best_score = score
-            best_move = move
+            break
+
+    if profile.get("mode") == "wanderer":
+        ranked = []
+        for move in root_moves:
+            child = apply_move(position, move, ai)
+            ranked.append((_evaluate(child, ai, profile), move))
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        if ranked:
+            best_score = ranked[0][0]
+            near_best = [move for score, move in ranked if score >= best_score - 120]
+            return random.choice(near_best)
     return best_move

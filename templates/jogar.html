@@ -25,6 +25,20 @@
     {% else %}
       <p class="status" role="status">Sua vez — escolha uma peca ou uma peca da sua mao.</p>
     {% endif %}
+    {% if game.event %}
+      <div class="evento-partida">
+        <strong>{{ game.event.name }}</strong>
+        <p>Dificuldade especial: {{ game.event.difficulty }}</p>
+        <p><strong>MISSÃO:</strong> {{ game.event.mission }}</p>
+        {% if game.mission_complete %}
+          <p class="missao-concluida">MISSÃO CONCLUÍDA.</p>
+        {% elif game.ended %}
+          <p class="missao-falhou">MISSÃO NÃO CONCLUÍDA.</p>
+        {% else %}
+          <p>Progresso: {{ mission_progress }}</p>
+        {% endif %}
+      </div>
+    {% endif %}
     {% if message %}<p class="aviso" role="status">{{ message }}</p>{% endif %}
 
     <div class="mao">

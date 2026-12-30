@@ -3,7 +3,14 @@
 {% block content %}
   <h1>EVENTOS</h1>
   <h2>EVENTO ATIVO AGORA</h2>
-  <p class="texto">Nenhum evento especial está acontecendo no momento.</p>
+  {% if active_event %}
+    <h3>{{ active_event.name }}</h3>
+    <p class="texto">{{ active_event.description }}</p>
+    <h3>MISSÃO DO EVENTO</h3>
+    <p class="texto">{{ active_event.mission }}</p>
+  {% else %}
+    <p class="texto">Nenhum evento especial está acontecendo no momento.</p>
+  {% endif %}
   <div class="rodape">
     <a class="acao" href="/">VOLTAR AO MENU</a>
   </div>

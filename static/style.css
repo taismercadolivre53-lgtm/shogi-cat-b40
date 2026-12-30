@@ -14,6 +14,10 @@ body {
   min-height: 100vh;
   color: #2a1d14;
   background-color: transparent;
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  background-size: cover;
   font-family: Arial, sans-serif;
   text-align: center;
 }
@@ -72,6 +76,44 @@ h1 {
 .status {
   margin: 8px auto;
   font-weight: bold;
+}
+
+.evento-partida {
+  margin: 10px auto;
+  padding: 8px;
+  background-color: #f4ead4;
+  border: 1px solid #6b4a32;
+  line-height: 1.35;
+}
+
+.missao-concluida {
+  color: #245b31;
+  font-weight: bold;
+}
+
+.missao-falhou {
+  color: #7a2c22;
+  font-weight: bold;
+}
+
+.tema-crimson .pagina,
+.tema-ember .pagina {
+  border-color: #7a3029;
+}
+
+.tema-jade .pagina,
+.tema-field .pagina {
+  border-color: #426b4c;
+}
+
+.tema-gold .pagina,
+.tema-new-year .pagina {
+  border-color: #8b6928;
+}
+
+.tema-night .pagina,
+.tema-violet .pagina {
+  border-color: #50426e;
 }
 
 .tabuleiro-wrap {

@@ -1,7 +1,9 @@
 import unittest
 from urllib.parse import urlparse
+from unittest.mock import patch
 
 from app import GAMES, app
+from events import RANDOM_EVENTS
 from shogi import apply_move, legal_moves, new_position
 
 
@@ -20,10 +22,26 @@ class ShogiRulesTests(unittest.TestCase):
     def test_initial_setup_has_thirty_legal_moves(self):
         position = new_position()
         self.assertEqual(len(legal_moves(position, "b")), 30)
-        self.assertEqual(position["board"][1], "wB")
-        self.assertEqual(position["board"][7], "wR")
-        self.assertEqual(position["board"][64], "bR")
-        self.assertEqual(position["board"][70], "bB")
+        self.assertEqual(position["board"][10], "wR")
+        self.assertEqual(position["board"][16], "wB")
+        self.assertEqual(position["board"][64], "bB")
+        self.assertEqual(position["board"][70], "bR")
+        self.assertEqual(sum(piece is not None for piece in position["board"]), 40)
+        self.assertEqual(sum(piece is not None and piece.startswith("b")
+                             for piece in position["board"]), 20)
+        self.assertEqual(sum(piece is not None and piece.startswith("w")
+                             for piece in position["board"]), 20)
+        for side in ("b", "w"):
+            pieces = [piece[1:] for piece in position["board"]
+                      if piece is not None and piece[0] == side]
+            self.assertEqual(pieces.count("K"), 1)
+            self.assertEqual(pieces.count("R"), 1)
+            self.assertEqual(pieces.count("B"), 1)
+            self.assertEqual(pieces.count("G"), 2)
+            self.assertEqual(pieces.count("S"), 2)
+            self.assertEqual(pieces.count("N"), 2)
+            self.assertEqual(pieces.count("L"), 2)
+            self.assertEqual(pieces.count("P"), 9)
 
     def test_capture_of_promoted_piece_adds_demoted_piece_to_hand(self):
         position = empty_position()
@@ -110,11 +128,49 @@ class GameRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"status": "ok"})
 
+    def test_backend_pages_render_without_scripts_or_forms(self):
+        for path in ("/", "/jogar", "/eventos", "/regras", "/configuracoes"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn(b"<script", response.data.lower())
+                self.assertNotIn(b"<form", response.data.lower())
+
     def test_events_page_shows_only_current_event(self):
-        response = self.client.get("/eventos")
+        event = RANDOM_EVENTS[0]
+        with patch("app.active_event", return_value=event):
+            response = self.client.get("/eventos")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Nenhum evento especial está acontecendo no momento.".encode(), response.data)
+        self.assertIn(event["name"].encode(), response.data)
+        self.assertIn(event["mission"].encode(), response.data)
+        self.assertNotIn(RANDOM_EVENTS[1]["name"].encode(), response.data)
         self.assertNotIn(b"proximo evento", response.data.lower())
+
+    def test_event_is_fixed_when_game_starts_and_difficulty_is_locked(self):
+        event = RANDOM_EVENTS[0]
+        with patch("app.active_event", return_value=event):
+            config = self.client.get("/configuracoes")
+            self.assertIn(event["difficulty"].encode(), config.data)
+            self.assertNotIn(b"Muito facil", config.data)
+            response = self.client.get("/nova-partida?dificuldade=master")
+        game_id = urlparse(response.headers["Location"]).path.split("/")[-1]
+        self.assertEqual(GAMES[game_id]["event"]["id"], event["id"])
+        self.assertEqual(GAMES[game_id]["difficulty"], event["ai_level"])
+        with patch("app.active_event", return_value=RANDOM_EVENTS[1]):
+            board = self.client.get("/partida/{}".format(game_id))
+        self.assertIn(event["name"].encode(), board.data)
+        self.assertIn(event["mission"].encode(), board.data)
+        self.assertIn(event["background"].encode(), board.data)
+        self.assertIn(b"Progresso:", board.data)
+
+    def test_normal_difficulty_can_be_selected_when_there_is_no_event(self):
+        with patch("app.active_event", return_value=None):
+            settings = self.client.get("/configuracoes?dificuldade=master")
+            response = self.client.get("/nova-partida?dificuldade=master")
+        self.assertIn(b"SELECIONADA: ", settings.data)
+        game_id = urlparse(response.headers["Location"]).path.split("/")[-1]
+        self.assertIsNone(GAMES[game_id]["event"])
+        self.assertEqual(GAMES[game_id]["difficulty"], "master")
 
     def test_expired_game_has_clear_message(self):
         response = self.client.get("/nova-partida")
