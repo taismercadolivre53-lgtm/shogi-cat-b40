@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Jogar Shogi{% endblock %}
+{% block content %}
+  <h1>SHOGI</h1>
+  {% if not game %}
+    <p class="texto">Jogue Shogi contra a IA. A partida funciona por formularios, sem JavaScript.</p>
+    <a class="acao" href="{{ url_for('nova_partida') }}">INICIAR PARTIDA</a>
+    <div class="rodape">
+      <a class="acao" href="{{ url_for('menu') }}">VOLTAR AO MENU</a>
+    </div>
+  {% else %}
+    {% if game.ended %}
+      <p class="status" role="status">
+        {% if game.winner == "b" %}Voce venceu{% else %}A IA venceu{% endif %}
+        ({{ game.result }}).
+      </p>
+    {% elif checked %}
+      <p class="status" role="status">XEQUE! Sua vez.</p>
+    {% else %}
+      <p class="status" role="status">Sua vez — escolha uma peca ou uma peca da sua mao.</p>
+    {% endif %}
+    {% if message %}<p class="aviso" role="status">{{ message }}</p>{% endif %}
+
+    <div class="mao">
+      <strong>MAO DA IA:</strong>
+      {% for piece in hand_pieces %}
+        {% if ai_hand[piece] %}
+          <span>{{ piece_names[piece] }} × {{ ai_hand[piece] }}</span>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="tabuleiro-wrap">
+      <table class="tabuleiro" aria-label="Tabuleiro de Shogi">
+        <tbody>
+          {% for row in board_rows %}
+            {% set row_number = loop.index %}
+            <tr>
+              {% for cell in row %}
+                <td>
+                  <form method="post" action="{{ url_for('jogada', partida_id=game.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="action" value="square">
+                    <button type="submit"
+                      class="casa{% if cell.selected %} selecionada{% endif %}{% if cell.legal %} destino{% endif %}"
+                      name="square" value="{{ cell.square }}"
+                      {% if pending_promotion or game.ended %}disabled{% endif %}
+                      aria-label="Casa {{ 9 - loop.index0 }}, linha {{ row_number }}{% if cell.symbol %}, {{ cell.symbol }}{% endif %}">
+                      {% if cell.piece %}
+                        <span class="koma{% if cell.side == 'w' %} koma-ia{% endif %}">{{ cell.symbol }}</span>
+                      {% elif cell.legal %}
+                        <span class="ponto">•</span>
+                      {% endif %}
+                    </button>
+                  </form>
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mao">
+      <strong>SUA MAO:</strong>
+      {% for piece in hand_pieces %}
+        {% if hand[piece] %}
+          <form class="form-inline" method="post" action="{{ url_for('jogada', partida_id=game.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="drop">
+            <button type="submit" class="peca-mao{% if selected_drop == piece %} selecionada{% endif %}"
+              name="piece" value="{{ piece }}" {% if game.ended %}disabled{% endif %}>
+              {{ piece_names[piece] }} × {{ hand[piece] }}
+            </button>
+          </form>
+        {% endif %}
+      {% endfor %}
+      {% if not hand.values()|sum %}<span>Nenhuma peca capturada.</span>{% endif %}
+    </div>
+
+    {% if pending_promotion %}
+      <div class="promocao">
+        <strong>Promover a peca?</strong>
+        <form class="form-inline" method="post" action="{{ url_for('jogada', partida_id=game.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="action" value="promote">
+          <input type="hidden" name="promote" value="1">
+          <button type="submit" class="acao-inline">PROMOVER</button>
+        </form>
+        <form class="form-inline" method="post" action="{{ url_for('jogada', partida_id=game.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="action" value="promote">
+          <input type="hidden" name="promote" value="0">
+          <button type="submit" class="acao-inline">NAO PROMOVER</button>
+        </form>
+      </div>
+    {% endif %}
+    {% if not game.ended %}
+      <form method="post" action="{{ url_for('jogada', partida_id=game.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="desistir">
+        <button type="submit" class="acao secundario">DESISTIR</button>
+      </form>
+    {% endif %}
+    <div class="rodape">
+      <a class="acao" href="{{ url_for('nova_partida') }}">NOVA PARTIDA</a>
+      <a class="acao" href="{{ url_for('menu') }}">VOLTAR AO MENU</a>
+    </div>
+  {% endif %}
+{% endblock %}

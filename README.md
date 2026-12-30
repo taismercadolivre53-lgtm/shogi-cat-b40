@@ -1,24 +1,23 @@
 # Shogi para Cat B40
 
-Versao inicial do projeto de Shogi para navegador antigo, com frontend HTML/CSS
-simples e backend Python Flask.
+Jogo de Shogi feito para navegador antigo, com interface HTML/CSS sem JavaScript
+e backend Python Flask. A primeira versao jogavel inclui uma partida contra uma
+IA basica, regras de movimento, promocoes, capturas e pecas na mao.
 
 ## Publicacao
 
-1. O site estatico e publicado automaticamente pelo workflow do GitHub Pages.
-2. Crie um Web Service no Render apontando para a raiz deste repositorio.
-3. Defina a variavel `BACKEND_URL` no Render com a URL final do backend.
-4. Conecte os links de jogo e eventos ao backend depois que ele estiver publicado.
+O site estatico e publicado pelo GitHub Pages, mas o Pages nao executa Flask.
+Para jogar publicamente, crie o Web Service do Render a partir deste repositorio:
 
-Endereco do site estatico: https://taismercadolivre53-lgtm.github.io/shogi-cat-b40/
-O site estatico nao inicia partidas nem consulta eventos em tempo real; isso
-depende do backend Flask, que ainda precisa ser publicado.
+https://render.com/deploy?repo=https://github.com/taismercadolivre53-lgtm/shogi-cat-b40
 
-O comando Render recomendado para iniciar o backend e:
+O blueprint `render.yaml` configura o comando e gera `SECRET_KEY` para assinar
+o estado da partida. Depois que o Render criar o servico, sera necessario
+atualizar os links de jogo nas paginas estaticas com a URL real do backend e
+publicar o Pages novamente. A variavel `BACKEND_URL` so fica disponivel nos
+templates Flask; o GitHub Pages nao processa variaveis de ambiente.
 
-```sh
-gunicorn app:app
-```
+Pagina estatica: https://taismercadolivre53-lgtm.github.io/shogi-cat-b40/
 
 ## Desenvolvimento local
 
@@ -31,12 +30,15 @@ Rotas principais:
 
 - `/`
 - `/jogar`
+- `/nova-partida`
+- `/partida/<id>`
 - `/eventos`
 - `/regras`
 - `/configuracoes`
 
-Esta etapa cria apenas a estrutura inicial. O motor de regras e a IA ainda
-nao fazem parte desta implementacao.
+O estado de cada partida fica no cookie de sessao assinado e requer cookies
+habilitados no navegador. A IA usa uma busca curta e heuristica material; nao
+e um motor de torneio. Os eventos ainda nao foram implementados.
 
 A imagem tradicional em `assets/bg/base-shogi.jpg` foi extraida da imagem-base
 conceitual fornecida no PDF de planejamento e otimizada para a tela pequena.

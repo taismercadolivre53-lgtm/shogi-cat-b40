@@ -19,6 +19,7 @@ body {
 }
 
 .pagina {
+  box-sizing: border-box;
   width: 92%;
   max-width: 640px;
   margin: 12px auto;
@@ -66,4 +67,110 @@ h1 {
   padding-top: 8px;
   border-top: 1px solid #9a7b5b;
   text-align: center;
+}
+
+.status {
+  margin: 8px auto;
+  font-weight: bold;
+}
+
+.tabuleiro-wrap {
+  width: 100%;
+  max-width: 405px;
+  margin: 12px auto;
+}
+
+.tabuleiro {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  border: 3px solid #4b321f;
+  background: #d8ad70;
+}
+
+.tabuleiro td {
+  padding: 0;
+  border: 1px solid #75512f;
+}
+
+.tabuleiro td form {
+  margin: 0;
+}
+
+.casa {
+  display: block;
+  width: 100%;
+  height: 38px;
+  padding: 0;
+  color: #26180e;
+  background: #e5c28a;
+  border: 0;
+  font-family: serif;
+  font-size: 22px;
+  font-weight: bold;
+}
+
+.casa.selecionada {
+  background: #f2dc79;
+}
+
+.casa.destino {
+  background: #c7d78c;
+}
+
+.casa:disabled {
+  color: #26180e;
+  opacity: 1;
+}
+
+.koma-ia {
+  display: inline-block;
+  -webkit-transform: rotate(180deg);
+  transform: rotate(180deg);
+}
+
+.ponto {
+  color: #4c7235;
+  font-size: 26px;
+}
+
+.mao,
+.promocao {
+  margin: 10px auto;
+  line-height: 1.8;
+}
+
+.mao strong,
+.mao span,
+.peca-mao,
+.promocao strong {
+  margin: 3px;
+}
+
+.form-inline {
+  display: inline;
+}
+
+.peca-mao,
+.acao-inline {
+  padding: 5px 8px;
+  color: #2a1d14;
+  background: #e8d2a8;
+  border: 1px solid #6b4a32;
+  font-weight: bold;
+}
+
+.peca-mao.selecionada {
+  background: #f2dc79;
+}
+
+.acao.secundario {
+  background: #e0cbb5;
+}
+
+@media (max-width: 360px) {
+  .casa {
+    height: 30px;
+    font-size: 18px;
+  }
 }
