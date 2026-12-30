@@ -35,5 +35,10 @@ Rotas principais:
 - `/regras`
 - `/configuracoes`
 
-Esta etapa cria apenas a estrutura inicial. O motor de regras, a IA e as
-imagens ainda nao fazem parte desta implementacao.
+Esta etapa cria apenas a estrutura inicial. O motor de regras e a IA ainda
+nao fazem parte desta implementacao.
+
+A imagem tradicional em `assets/bg/base-shogi.jpg` foi extraida da imagem-base
+conceitual fornecida no PDF de planejamento e otimizada para a tela pequena.
+O CSS aplica-a como fundo padrao; o backend serve os arquivos locais pela rota
+`/assets/<caminho>`.

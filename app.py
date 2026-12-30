@@ -1,10 +1,15 @@
 import os
 
-from flask import Flask, render_template
+from flask import Flask, render_template, send_from_directory
 
 
 app = Flask(__name__)
 app.config["BACKEND_URL"] = os.environ.get("BACKEND_URL", "").rstrip("/")
+
+
+@app.route("/assets/<path:filename>")
+def asset_file(filename):
+    return send_from_directory(os.path.join(app.root_path, "assets"), filename)
 
 
 @app.context_processor
