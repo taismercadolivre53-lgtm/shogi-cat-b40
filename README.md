@@ -5,10 +5,14 @@ simples e backend Python Flask.
 
 ## Publicacao
 
-1. Publique este repositorio no GitHub Pages.
+1. O site estatico e publicado automaticamente pelo workflow do GitHub Pages.
 2. Crie um Web Service no Render apontando para a raiz deste repositorio.
 3. Defina a variavel `BACKEND_URL` no Render com a URL final do backend.
-4. Atualize o endereco do backend em `index.html` uma unica vez.
+4. Conecte os links de jogo e eventos ao backend depois que ele estiver publicado.
+
+Endereco do site estatico: https://taismercadolivre53-lgtm.github.io/shogi-cat-b40/
+O site estatico nao inicia partidas nem consulta eventos em tempo real; isso
+depende do backend Flask, que ainda precisa ser publicado.
 
 O comando Render recomendado para iniciar o backend e:
 
